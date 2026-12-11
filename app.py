@@ -462,6 +462,18 @@ if st.session_state.df_scraped_raw is not None:
     display_cols = ["ショップ名", "商品名", "価格", "URL", "お気に入り数", "関連レビュー数", "直近90日のレビュー数", "最新の関連レビュー日", "2件目の関連レビュー日", "3件目の関連レビュー日", "ショップレビュー数", "最初のショップレビュー日", "ハッシュタグ"]
     df_final = df_result[display_cols].copy()
     
+    # 並び替えが正しくなるよう、「7件」「1,000円」などの文字を数値に変換
+    recent_text = df_final["直近90日のレビュー数"].astype(str)
+    note = recent_text.where(~recent_text.str.fullmatch(r"\d+件"), "")  # 失敗の理由や「以上」を残す
+    number_cols = ["価格", "お気に入り数", "関連レビュー数", "直近90日のレビュー数", "ショップレビュー数"]
+    for col in number_cols:
+        text = df_final[col].astype(str).str.replace(",", "", regex=False)
+        pattern = r"(\d+)" if col == "価格" else r"^(\d+)"
+        df_final[col] = pd.to_numeric(text.str.extract(pattern)[0], errors="coerce").astype("Int64")
+    position = display_cols.index("直近90日のレビュー数") + 1
+    df_final.insert(position, "直近90日の備考", note)
+    display_cols.insert(position, "直近90日の備考")
+    
     # 画面に表示するデータフレームの行番号（インデックス）を 1 スタートにする
     df_final.index = range(1, len(df_final) + 1)
     
@@ -495,6 +507,10 @@ if st.session_state.df_scraped_raw is not None:
                 if display_cols[col - 1] == "URL":
                     cell.font = url_font
                     cell.hyperlink = cell.value
+                if display_cols[col - 1] == "価格":
+                    cell.number_format = '#,##0"円"'
+                elif display_cols[col - 1] in number_cols:
+                    cell.number_format = '0"件"'
                 else: cell.font = normal_font
                     
         for col in worksheet.columns:
@@ -521,14 +537,15 @@ if st.session_state.df_scraped_raw is not None:
             "商品名": st.column_config.TextColumn("商品名", width=250),  
             "URL": st.column_config.LinkColumn("URL", width=120),       
             "ショップ名": st.column_config.TextColumn("ショップ名", width=160),
-            "価格": st.column_config.TextColumn("価格", width=110),
-            "お気に入り数": st.column_config.TextColumn("お気に入り数", width=120),
-            "関連レビュー数": st.column_config.TextColumn("関連レビュー数", width=130),
-            "直近90日のレビュー数": st.column_config.TextColumn("直近90日のレビュー数", width=260),
+            "価格": st.column_config.NumberColumn("価格", format="%d円", width=110),
+            "お気に入り数": st.column_config.NumberColumn("お気に入り数", format="%d件", width=120),
+            "関連レビュー数": st.column_config.NumberColumn("関連レビュー数", format="%d件", width=130),
+            "直近90日のレビュー数": st.column_config.NumberColumn("直近90日のレビュー数", format="%d件", width=160),
+            "直近90日の備考": st.column_config.TextColumn("直近90日の備考", width=260),
             "最新の関連レビュー日": st.column_config.TextColumn("最新の関連レビュー日", width=150),
             "2件目の関連レビュー日": st.column_config.TextColumn("2件目の関連レビュー日", width=150),
             "3件目の関連レビュー日": st.column_config.TextColumn("3件目の関連レビュー日", width=150),
-            "ショップレビュー数": st.column_config.TextColumn("ショップレビュー数", width=150),
+            "ショップレビュー数": st.column_config.NumberColumn("ショップレビュー数", format="%d件", width=150),
             "最初のショップレビュー日": st.column_config.TextColumn("最初のショップレビュー日", width=180), 
             "ハッシュタグ": st.column_config.TextColumn("ハッシュタグ", width=250),
         }, 

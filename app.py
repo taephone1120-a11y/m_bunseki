@@ -112,21 +112,28 @@ def count_recent_reviews(shop_id, item_id, headers):
         for page in range(1, MAX_REVIEW_PAGES + 1):
             key = (shop_id, page)
             if key not in review_page_cache:
-                try:
-                    time.sleep(0.25)
-                    res = requests.get(f"https://minne.com/{shop_id}/reviews?page={page}", headers=headers, timeout=10)
-                except requests.exceptions.RequestException:
-                    return "取得失敗"
+                # 通信エラーや一時的な混雑の場合だけ、間をあけて1回やり直す
+                for attempt in (1, 2):
+                    try:
+                        time.sleep(0.25)
+                        res = requests.get(f"https://minne.com/{shop_id}/reviews?page={page}", headers=headers, timeout=10)
+                    except requests.exceptions.RequestException:
+                        if attempt == 2:
+                            return "取得失敗（通信エラー）"
+                    else:
+                        if res.status_code not in (429, 500, 502, 503, 504) or attempt == 2:
+                            break
+                    time.sleep(3)
                 if res.status_code == 404 and page > 1:
                     return f"{count}件"
                 if res.status_code != 200:
-                    return "取得失敗"
+                    return f"取得失敗（ステータス{res.status_code}）"
                 review_page_cache[key] = parse_review_page(res.text)
             reviews = review_page_cache[key]
 
             if not reviews or reviews == previous:
                 # 1ページ目から読めない場合は、0件と区別する
-                return "取得失敗" if page == 1 else f"{count}件"
+                return "取得失敗（レビューを読み取れない）" if page == 1 else f"{count}件"
             previous = reviews
             count += sum(1 for date, rid in reviews if rid == item_id and date >= cutoff)
 
@@ -221,7 +228,7 @@ def get_minne_perfect_details(product_url):
                 first_shop_review_date = "解析失敗"
         
         # この商品の直近30日のレビュー数
-        recent_count = "取得失敗"
+        recent_count = "取得失敗（ショップ情報なし）"
         item_match = re.search(r"/items/(\d+)", product_url)
         if shop_review_num == 0 and sidebar:
             recent_count = "0件"
@@ -229,8 +236,8 @@ def get_minne_perfect_details(product_url):
             try:
                 shop_id = shop_tag.get("href").split('?')[0].strip('/').split('/')[-1]
                 recent_count = count_recent_reviews(shop_id, item_match.group(1), headers)
-            except Exception:
-                recent_count = "取得失敗"
+            except Exception as e:
+                recent_count = f"取得失敗（{type(e).__name__}）"
 
         return {
             "直近30日のレビュー数": recent_count,
@@ -329,7 +336,7 @@ if st.sidebar.button("リサーチを開始する", type="primary", use_containe
                     "URL": url, 
                     "お気に入り数": details.get("お気に入り数", "0件"),
                     "関連レビュー数": details.get("関連レビュー数", "0件"),
-                    "直近30日のレビュー数": details.get("直近30日のレビュー数", "取得失敗"),
+                    "直近30日のレビュー数": details.get("直近30日のレビュー数", "取得失敗（作品ページ）"),
                     "最新の関連レビュー日": details.get("レビュー日1", "なし"), "2件目の関連レビュー日": details.get("レビュー日2", "なし"), "3件目の関連レビュー日": details.get("レビュー日3", "なし"),
                     "ショップレビュー数": details.get("ショップレビュー数", "0件"), 
                     "最初のショップレビュー日": details.get("最初のショップレビュー日", "なし"), 
@@ -402,7 +409,7 @@ if st.session_state.df_scraped_raw is not None:
     df_filter['ショップレビュー_数値'] = pd.to_numeric(df_filter['ショップレビュー数'].str.replace('件', '').str.strip(), errors='coerce').fillna(0).astype(int)
     
     # 「取得失敗」は空欄(NaN)扱い。「◯件以上」は◯として扱う
-    recent_num = pd.to_numeric(df_filter['直近30日のレビュー数'].str.extract(r'(\d+)')[0], errors='coerce')
+    recent_num = pd.to_numeric(df_filter['直近30日のレビュー数'].str.extract(r'^(\d+)')[0], errors='coerce')
 
     def clean_japanese_date(date_str):
         if not date_str or pd.isna(date_str) or date_str in ['なし', 'レビューなし', '解析失敗', 'レビュー日なし']: return pd.NaT
@@ -511,7 +518,7 @@ if st.session_state.df_scraped_raw is not None:
             "価格": st.column_config.TextColumn("価格", width=110),
             "お気に入り数": st.column_config.TextColumn("お気に入り数", width=120),
             "関連レビュー数": st.column_config.TextColumn("関連レビュー数", width=130),
-            "直近30日のレビュー数": st.column_config.TextColumn("直近30日のレビュー数", width=160),
+            "直近30日のレビュー数": st.column_config.TextColumn("直近30日のレビュー数", width=260),
             "最新の関連レビュー日": st.column_config.TextColumn("最新の関連レビュー日", width=150),
             "2件目の関連レビュー日": st.column_config.TextColumn("2件目の関連レビュー日", width=150),
             "3件目の関連レビュー日": st.column_config.TextColumn("3件目の関連レビュー日", width=150),

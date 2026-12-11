@@ -102,7 +102,7 @@ def parse_review_page(html):
 
 def count_recent_reviews(shop_id, item_id, title, headers):
     """直近30日のこの商品のレビュー数を返す。数えられない場合は「取得失敗」。"""
-    cutoff = (datetime.utcnow() + timedelta(hours=9)).date() - timedelta(days=30)  # 日本時間
+    cutoff = (datetime.utcnow() + timedelta(hours=9)).date() - timedelta(days=90)  # 日本時間
     with shop_locks_guard:
         lock = shop_locks.setdefault(shop_id, threading.Lock())
 
@@ -246,7 +246,7 @@ def get_minne_perfect_details(product_url):
                 recent_count = f"取得失敗（{type(e).__name__}）"
 
         return {
-            "直近30日のレビュー数": recent_count,
+            "直近90日のレビュー数": recent_count,
             "ショップ名": shop_name, 
             "価格": price, 
             "ハッシュタグ": hashtag_str, 

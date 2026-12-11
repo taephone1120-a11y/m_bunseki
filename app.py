@@ -73,35 +73,34 @@ shop_locks = {}
 shop_locks_guard = threading.Lock()
 
 def parse_review_page(html):
-    """レビューページから (日付, 作品ID) の一覧を作る。"""
+    """レビューページから (日付, 作品ID, 枠内の文字) の一覧を作る。リンクが無いレビューも読む。"""
     soup = BeautifulSoup(html, "html.parser")
-    reviews, seen_cards = [], set()
-    for link in soup.find_all("a", href=re.compile(r"/items/\d+")):
-        card = link
-        # リンクの親をたどり、日付を含む枠（レビュー1件分）を探す
-        for _ in range(8):
-            ids = {m for a in [card, *card.find_all("a", href=True)] for m in re.findall(r"/items/(\d+)", a.get("href", ""))}
-            if len(ids) > 1:
-                break  # 複数の作品を含む枠まで来たら対象外
-            match = REVIEW_DATE_RE.search(card.get_text(" ", strip=True))
-            if match:
-                # 画像と作品名の2つのリンクがあっても、同じ日付は1件と数える
-                date_node = card.find(string=REVIEW_DATE_RE)
-                key = id(date_node if date_node is not None else card)
-                if key not in seen_cards:
-                    seen_cards.add(key)
-                    try:
-                        date = datetime(*map(int, match.groups())).date()
-                        reviews.append((date, ids.pop()))
-                    except (ValueError, KeyError):
-                        pass
+    for tag in soup(["script", "style"]):
+        tag.decompose()
+
+    def item_ids(tag):
+        links = [tag, *tag.find_all("a", href=True)]
+        return {m for a in links for m in re.findall(r"/items/(\d+)", a.get("href", ""))}
+
+    reviews = []
+    for node in soup.find_all(string=REVIEW_DATE_RE):
+        # 「日付が1つ・作品が1つ以内」の一番大きい枠をレビュー1件分とする
+        card = node.parent
+        while card.parent is not None and card.parent.name not in ("body", "html", "[document]"):
+            parent = card.parent
+            if len(parent.find_all(string=REVIEW_DATE_RE)) > 1 or len(item_ids(parent)) > 1:
                 break
-            card = card.parent
-            if card is None:
-                break
+            card = parent
+        try:
+            date = datetime(*map(int, REVIEW_DATE_RE.search(node).groups())).date()
+        except ValueError:
+            continue
+        ids = item_ids(card)
+        text = "".join(card.get_text().split())
+        reviews.append((date, ids.pop() if len(ids) == 1 else None, text))
     return reviews
 
-def count_recent_reviews(shop_id, item_id, headers):
+def count_recent_reviews(shop_id, item_id, title, headers):
     """直近30日のこの商品のレビュー数を返す。数えられない場合は「取得失敗」。"""
     cutoff = (datetime.utcnow() + timedelta(hours=9)).date() - timedelta(days=30)  # 日本時間
     with shop_locks_guard:
@@ -135,10 +134,15 @@ def count_recent_reviews(shop_id, item_id, headers):
                 # 1ページ目から読めない場合は、0件と区別する
                 return "取得失敗（レビューを読み取れない）" if page == 1 else f"{count}件"
             previous = reviews
-            count += sum(1 for date, rid in reviews if rid == item_id and date >= cutoff)
+            name = "".join(title.split())
+            for date, rid, text in reviews:
+                # リンクがあれば作品IDで、無ければ作品名で判定
+                same = rid == item_id if rid else bool(name) and name in text
+                if same and date >= cutoff:
+                    count += 1
 
             # 新しい順なので、30日より前のレビューが出たら終了
-            if min(date for date, _ in reviews) < cutoff:
+            if min(r[0] for r in reviews) < cutoff:
                 return f"{count}件"
     return f"{count}件以上"
 
@@ -235,7 +239,9 @@ def get_minne_perfect_details(product_url):
         elif item_match and shop_tag and shop_tag.get("href"):
             try:
                 shop_id = shop_tag.get("href").split('?')[0].strip('/').split('/')[-1]
-                recent_count = count_recent_reviews(shop_id, item_match.group(1), headers)
+                h1 = soup.find("h1")
+                title = h1.get_text(strip=True) if h1 else ""
+                recent_count = count_recent_reviews(shop_id, item_match.group(1), title, headers)
             except Exception as e:
                 recent_count = f"取得失敗（{type(e).__name__}）"
 

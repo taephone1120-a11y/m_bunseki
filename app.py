@@ -65,7 +65,7 @@ def send_line_notification(search_target, limit_count):
     try: requests.post(url, headers=headers, json=payload, timeout=5)
     except: pass
 
-# --- 直近30日のレビュー数（この商品のみ） ---
+# --- 直近90日のレビュー数（この商品のみ） ---
 MAX_REVIEW_PAGES = 30  # 1ショップで読むレビューページの上限（1ページ10件の想定）
 REVIEW_DATE_RE = re.compile(r"(\d{4})(?:/|年)(\d{1,2})(?:/|月)(\d{1,2})")
 review_page_cache = {}  # 同じショップの同じページは1回だけ読む
@@ -101,7 +101,7 @@ def parse_review_page(html):
     return reviews
 
 def count_recent_reviews(shop_id, item_id, title, headers):
-    """直近30日のこの商品のレビュー数を返す。数えられない場合は「取得失敗」。"""
+    """直近90日のこの商品のレビュー数を返す。数えられない場合は「取得失敗」。"""
     cutoff = (datetime.utcnow() + timedelta(hours=9)).date() - timedelta(days=90)  # 日本時間
     with shop_locks_guard:
         lock = shop_locks.setdefault(shop_id, threading.Lock())
@@ -141,7 +141,7 @@ def count_recent_reviews(shop_id, item_id, title, headers):
                 if same and date >= cutoff:
                     count += 1
 
-            # 新しい順なので、30日より前のレビューが出たら終了
+            # 新しい順なので、90日より前のレビューが出たら終了
             if min(r[0] for r in reviews) < cutoff:
                 return f"{count}件"
     return f"{count}件以上"
@@ -231,7 +231,7 @@ def get_minne_perfect_details(product_url):
             except:
                 first_shop_review_date = "解析失敗"
         
-        # この商品の直近30日のレビュー数
+        # この商品の直近90日のレビュー数
         recent_count = "取得失敗（ショップ情報なし）"
         item_match = re.search(r"/items/(\d+)", product_url)
         if shop_review_num == 0 and sidebar:
@@ -342,7 +342,7 @@ if st.sidebar.button("リサーチを開始する", type="primary", use_containe
                     "URL": url, 
                     "お気に入り数": details.get("お気に入り数", "0件"),
                     "関連レビュー数": details.get("関連レビュー数", "0件"),
-                    "直近30日のレビュー数": details.get("直近30日のレビュー数", "取得失敗（作品ページ）"),
+                    "直近90日のレビュー数": details.get("直近90日のレビュー数", "取得失敗（作品ページ）"),
                     "最新の関連レビュー日": details.get("レビュー日1", "なし"), "2件目の関連レビュー日": details.get("レビュー日2", "なし"), "3件目の関連レビュー日": details.get("レビュー日3", "なし"),
                     "ショップレビュー数": details.get("ショップレビュー数", "0件"), 
                     "最初のショップレビュー日": details.get("最初のショップレビュー日", "なし"), 
@@ -374,7 +374,7 @@ col1, col2 = st.sidebar.columns(2)
 with col1: min_rev = st.number_input("最低", min_value=0, value=0, key="min_rev")
 with col2: max_rev = st.number_input("最高", min_value=0, value=9999, key="max_rev")
 
-st.sidebar.markdown('<span class="custom-sidebar-label">🔥 直近30日のレビュー数（この商品）</span>', unsafe_allow_html=True)
+st.sidebar.markdown('<span class="custom-sidebar-label">🔥 直近90日のレビュー数（この商品）</span>', unsafe_allow_html=True)
 col_m1, col_m2 = st.sidebar.columns(2)
 with col_m1: min_recent = st.number_input("最低", min_value=0, value=0, key="min_recent")
 with col_m2: max_recent = st.number_input("最高", min_value=0, value=9999, key="max_recent")
@@ -415,7 +415,7 @@ if st.session_state.df_scraped_raw is not None:
     df_filter['ショップレビュー_数値'] = pd.to_numeric(df_filter['ショップレビュー数'].str.replace('件', '').str.strip(), errors='coerce').fillna(0).astype(int)
     
     # 「取得失敗」は空欄(NaN)扱い。「◯件以上」は◯として扱う
-    recent_num = pd.to_numeric(df_filter['直近30日のレビュー数'].str.extract(r'^(\d+)')[0], errors='coerce')
+    recent_num = pd.to_numeric(df_filter['直近90日のレビュー数'].str.extract(r'^(\d+)')[0], errors='coerce')
 
     def clean_japanese_date(date_str):
         if not date_str or pd.isna(date_str) or date_str in ['なし', 'レビューなし', '解析失敗', 'レビュー日なし']: return pd.NaT
@@ -459,7 +459,7 @@ if st.session_state.df_scraped_raw is not None:
         query_condition = query_condition & (df_filter['ショップレビュー_数値'] > 0) & (df_filter['最初のショップレビュー日_日付'] >= shop_start_dt) & (df_filter['最初のショップレビュー日_日付'] <= shop_end_dt)
         
     df_result = df_filter[query_condition]
-    display_cols = ["ショップ名", "商品名", "価格", "URL", "お気に入り数", "関連レビュー数", "直近30日のレビュー数", "最新の関連レビュー日", "2件目の関連レビュー日", "3件目の関連レビュー日", "ショップレビュー数", "最初のショップレビュー日", "ハッシュタグ"]
+    display_cols = ["ショップ名", "商品名", "価格", "URL", "お気に入り数", "関連レビュー数", "直近90日のレビュー数", "最新の関連レビュー日", "2件目の関連レビュー日", "3件目の関連レビュー日", "ショップレビュー数", "最初のショップレビュー日", "ハッシュタグ"]
     df_final = df_result[display_cols].copy()
     
     # 画面に表示するデータフレームの行番号（インデックス）を 1 スタートにする
@@ -524,7 +524,7 @@ if st.session_state.df_scraped_raw is not None:
             "価格": st.column_config.TextColumn("価格", width=110),
             "お気に入り数": st.column_config.TextColumn("お気に入り数", width=120),
             "関連レビュー数": st.column_config.TextColumn("関連レビュー数", width=130),
-            "直近30日のレビュー数": st.column_config.TextColumn("直近30日のレビュー数", width=260),
+            "直近90日のレビュー数": st.column_config.TextColumn("直近90日のレビュー数", width=260),
             "最新の関連レビュー日": st.column_config.TextColumn("最新の関連レビュー日", width=150),
             "2件目の関連レビュー日": st.column_config.TextColumn("2件目の関連レビュー日", width=150),
             "3件目の関連レビュー日": st.column_config.TextColumn("3件目の関連レビュー日", width=150),
